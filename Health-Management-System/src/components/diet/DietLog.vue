@@ -1,0 +1,539 @@
+
+<template>
+  <div class="diet-log">
+    <div class="page-header">
+      <h1>🍽️ 膳食日志</h1>
+      <button @click="openAddModal" class="add-btn">+ 记录餐食</button>
+    </div>
+
+    <!-- 日期选择 -->
+    <div class="date-selector">
+      <button @click="prevDay">◀ 前一天</button>
+      <input type="date" v-model="selectedDate" />
+      <button @click="nextDay">后一天 ▶</button>
+      <button @click="goToday" class="today-btn">今天</button>
+    </div>
+
+    <!-- 每日汇总 -->
+    <div class="daily-summary">
+      <div class="summary-item">
+        <span class="label">总热量</span>
+        <span class="value">{{ dailyCalories }} 千卡</span>
+      </div>
+      <div class="summary-item">
+        <span class="label">餐食数量</span>
+        <span class="value">{{ todayMeals.length }} 项</span>
+      </div>
+    </div>
+
+    <!-- 按餐次分组显示 -->
+    <div v-for="mealType in mealTypes" :key="mealType.value" class="meal-section">
+      <div class="meal-section-header">
+        <span class="meal-icon">{{ mealType.icon }}</span>
+        <h3>{{ mealType.label }}</h3>
+        <span class="meal-count">{{ getMealsByType(mealType.value).length }} 项</span>
+      </div>
+      
+      <div v-if="getMealsByType(mealType.value).length > 0" class="meal-list">
+        <div v-for="meal in getMealsByType(mealType.value)" :key="meal.id" class="meal-item">
+          <div class="meal-info">
+            <span class="food-name">{{ meal.foodName }}</span>
+            <span class="food-portion">{{ meal.portion }}g</span>
+            <span class="food-category" :style="{ background: getCategoryColor(meal.category) }">
+              {{ getCategoryLabel(meal.category) }}
+            </span>
+            <span class="food-calories">{{ meal.calories }} 千卡</span>
+          </div>
+          <div v-if="meal.feeling" class="meal-feeling">💭 {{ meal.feeling }}</div>
+          <div class="meal-actions">
+            <button @click="editMeal(meal)" class="edit-btn">✏️</button>
+            <button @click="deleteMeal(meal.id)" class="delete-btn">🗑️</button>
+          </div>
+        </div>
+      </div>
+      <div v-else class="empty-meal">暂无记录</div>
+    </div>
+
+    <!-- 添加/编辑弹窗 -->
+    <div v-if="showModal" class="modal-mask" @click.self="closeModal">
+      <div class="modal-container">
+        <h2>{{ editMode ? '✏️ 编辑餐食' : '➕ 添加餐食' }}</h2>
+        
+        <div class="form-group">
+          <label>餐次</label>
+          <div class="meal-type-selector">
+            <button 
+              v-for="type in mealTypes" 
+              :key="type.value"
+              @click="formData.mealType = type.value"
+              :class="{ active: formData.mealType === type.value }"
+              class="type-btn"
+            >
+              {{ type.icon }} {{ type.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>食物名称</label>
+          <input 
+            v-model="formData.foodName" 
+            placeholder="输入食物名称，如：米饭"
+            @blur="autoFillNutrition"
+          />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>分量 (克)</label>
+            <input v-model.number="formData.portion" type="number" placeholder="100" @change="autoFillNutrition" />
+          </div>
+          <div class="form-group">
+            <label>预估热量 (千卡)</label>
+            <input v-model.number="formData.calories" type="number" placeholder="自动计算或手动输入" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>食物种类</label>
+          <div class="category-selector">
+            <button 
+              v-for="cat in foodCategories" 
+              :key="cat.value"
+              @click="formData.category = cat.value"
+              :class="{ active: formData.category === cat.value }"
+              class="cat-btn"
+              :style="{ borderColor: cat.color }"
+            >
+              {{ cat.icon }} {{ cat.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>餐后感受</label>
+          <textarea v-model="formData.feeling" placeholder="记录用餐后的感受，如：很满足、有点撑..." rows="2"></textarea>
+        </div>
+
+        <div class="modal-actions">
+          <button @click="saveMeal" class="save-btn">💾 保存</button>
+          <button @click="closeModal" class="cancel-btn">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, watch } from 'vue'
+import { FOOD_CATEGORIES, findFoodInfo } from '../../data/foodDatabase'
+
+const props = defineProps({
+  meals: { type: Array, default: () => [] }
+})
+const emit = defineEmits(['update'])
+
+const mealTypes = [
+  { value: 'breakfast', label: '早上', icon: '🌅' },
+  { value: 'morning', label: '上午', icon: '☀️' },
+  { value: 'lunch', label: '中午', icon: '🍱' },
+  { value: 'afternoon', label: '下午', icon: '🍵' },
+  { value: 'dinner', label: '晚上', icon: '🌙' },
+  { value: 'night', label: '夜宵', icon: '🌃' }
+]
+
+const foodCategories = FOOD_CATEGORIES
+
+// 选中的日期
+const selectedDate = ref(new Date().toISOString().split('T')[0])
+
+// 弹窗状态
+const showModal = ref(false)
+const editMode = ref(false)
+const formData = ref(getEmptyForm())
+
+function getEmptyForm() {
+  return {
+    id: '',
+    date: selectedDate.value,
+    mealType: 'breakfast',
+    foodName: '',
+    portion: 100,
+    calories: 0,
+    category: 'staple',
+    feeling: ''
+  }
+}
+
+// 当天餐食
+const todayMeals = computed(() => {
+  return props.meals.filter(m => m.date === selectedDate.value)
+})
+
+// 每日总热量
+const dailyCalories = computed(() => {
+  return todayMeals.value.reduce((sum, m) => sum + (Number(m.calories) || 0), 0)
+})
+
+// 按餐次获取餐食
+function getMealsByType(type) {
+  return todayMeals.value.filter(m => m.mealType === type)
+}
+
+// 自动填充营养信息
+function autoFillNutrition() {
+  if (!formData.value.foodName) return
+  const info = findFoodInfo(formData.value.foodName)
+  if (info) {
+    formData.value.category = info.category
+    formData.value.calories = Math.round(info.calories * formData.value.portion / 100)
+  }
+}
+
+// 获取分类颜色
+function getCategoryColor(catValue) {
+  const cat = foodCategories.find(c => c.value === catValue)
+  return cat ? cat.color : '#eee'
+}
+
+function getCategoryLabel(catValue) {
+  const cat = foodCategories.find(c => c.value === catValue)
+  return cat ? `${cat.icon} ${cat.label}` : ''
+}
+
+// 日期切换
+function prevDay() {
+  const d = new Date(selectedDate.value)
+  d.setDate(d.getDate() - 1)
+  selectedDate.value = d.toISOString().split('T')[0]
+}
+function nextDay() {
+  const d = new Date(selectedDate.value)
+  d.setDate(d.getDate() + 1)
+  selectedDate.value = d.toISOString().split('T')[0]
+}
+function goToday() {
+  selectedDate.value = new Date().toISOString().split('T')[0]
+}
+
+// 弹窗操作
+function openAddModal() {
+  editMode.value = false
+  formData.value = getEmptyForm()
+  showModal.value = true
+}
+
+function editMeal(meal) {
+  editMode.value = true
+  formData.value = { ...meal }
+  showModal.value = true
+}
+
+function closeModal() {
+  showModal.value = false
+}
+
+function saveMeal() {
+  if (!formData.value.foodName) {
+    alert('请输入食物名称')
+    return
+  }
+  
+  formData.value.date = selectedDate.value
+  const newMeals = [...props.meals]
+  
+  if (editMode.value) {
+    const idx = newMeals.findIndex(m => m.id === formData.value.id)
+    if (idx !== -1) newMeals[idx] = { ...formData.value }
+  } else {
+    newMeals.push({ ...formData.value, id: Date.now().toString() })
+  }
+  
+  emit('update', newMeals)
+  closeModal()
+}
+
+function deleteMeal(id) {
+  if (confirm('确定删除这条记录吗？')) {
+    emit('update', props.meals.filter(m => m.id !== id))
+  }
+}
+</script>
+
+<style scoped>
+.diet-log {
+  max-width: 1000px;
+  margin: 2rem auto;
+  padding: 2rem;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+
+.page-header h1 {
+  margin: 0;
+  color: #1a2e1d;
+}
+
+.add-btn {
+  padding: 10px 24px;
+  background: #164a1e;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.date-selector {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.date-selector button {
+  padding: 8px 16px;
+  border: 1px solid #ddd;
+  background: white;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.date-selector input {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+}
+
+.today-btn {
+  background: #164a1e !important;
+  color: white;
+  border-color: #164a1e !important;
+}
+
+.daily-summary {
+  display: flex;
+  gap: 20px;
+  padding: 16px 24px;
+  background: linear-gradient(135deg, #38925f 0%, #dde389 100%);
+  border-radius: 12px;
+  color: white;
+  margin-bottom: 2rem;
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.summary-item .label {
+  font-size: 12px;
+  opacity: 0.9;
+}
+
+.summary-item .value {
+  font-size: 20px;
+  font-weight: bold;
+}
+
+.meal-section {
+  margin-bottom: 2rem;
+  background: white;
+  border-radius: 12px;
+  padding: 1rem;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+}
+
+.meal-section-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #eee;
+  margin-bottom: 12px;
+}
+
+.meal-section-header h3 {
+  margin: 0;
+  flex: 1;
+  color: #333;
+}
+
+.meal-count {
+  font-size: 13px;
+  color: #999;
+}
+
+.meal-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fafafa;
+  margin-bottom: 8px;
+}
+
+.meal-info {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.food-name {
+  font-weight: 600;
+  color: #333;
+  min-width: 100px;
+}
+
+.food-portion {
+  color: #666;
+  font-size: 13px;
+}
+
+.food-category {
+  padding: 2px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  color: #333;
+}
+
+.food-calories {
+  color: #ff6b6b;
+  font-weight: 500;
+  margin-left: auto;
+}
+
+.meal-feeling {
+  font-size: 13px;
+  color: #888;
+  font-style: italic;
+}
+
+.meal-actions {
+  display: flex;
+  gap: 8px;
+  align-self: flex-end;
+}
+
+.meal-actions button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  padding: 4px;
+}
+
+.empty-meal {
+  text-align: center;
+  color: #ccc;
+  padding: 12px;
+  font-size: 13px;
+}
+
+/* 弹窗 */
+.modal-mask {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(4px);
+}
+
+.modal-container {
+  background: white;
+  border-radius: 16px;
+  padding: 28px;
+  width: 90%;
+  max-width: 550px;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
+.form-group {
+  margin-bottom: 16px;
+}
+
+.form-group label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 500;
+  color: #555;
+}
+
+.form-group input,
+.form-group textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.meal-type-selector,
+.category-selector {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.type-btn,
+.cat-btn {
+  padding: 6px 14px;
+  border: 1px solid #ddd;
+  background: white;
+  border-radius: 20px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.type-btn.active,
+.cat-btn.active {
+  background: #164a1e;
+  color: white;
+  border-color: #164a1e;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+
+.save-btn {
+  padding: 10px 24px;
+  background: #164a1e;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cancel-btn {
+  padding: 10px 24px;
+  background: #e0e0e0;
+  color: #666;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+</style>

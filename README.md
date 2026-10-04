@@ -1,8 +1,8 @@
-# Monthly Menu — 六餐食谱管理器
+# Health Management System — 六餐食谱管理器
 
 ## 项目目的
 
-Monthly Menu 是一个轻量级的前端单页应用（SPA），用于记录、管理与可视化“每日六餐”数据，帮助用户形成更健康、可追踪的饮食习惯。
+Health Management System 是一个轻量级的前端单页应用（SPA），用于记录、管理与可视化“每日六餐”数据，帮助用户形成更健康、可追踪的饮食习惯。
 
 ## 项目背景
 
