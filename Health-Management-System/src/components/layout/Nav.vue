@@ -11,16 +11,26 @@
           >{{ item.icon }} {{ item.label }}</a>
         </li>
       </ul>
+
+      <!-- 用户信息 + 退出 -->
+      <div class="user-area">
+        <span class="username">👤 {{ username }}</span>
+        <button class="logout-btn" @click="handleLogout">退出</button>
+      </div>
+
     </nav>
   </header>
 </template>
 
 <script setup>
+import { computed } from 'vue'
+import { getCurrentUser } from '../../composables/useAuth'
+
 defineProps({
   currentView: { type: String, default: 'dashboard' }
 })
 
-const emit = defineEmits(['switch-view'])
+const emit = defineEmits(['switch-view', 'logout'])
 
 const navItems = [
   { value: 'dashboard', label: '首页', icon: '🏠' },
@@ -30,9 +40,16 @@ const navItems = [
   { value: 'goals', label: '目标管理', icon: '🎯' },
   { value: 'analysis', label: '营养分析', icon: '📈' }
 ]
+const username = computed(() => getCurrentUser()?.username || '未登录')
 
 function switchView(view) {
   emit('switch-view', view)
+}
+
+function handleLogout() {
+  if (confirm('确定要退出登录吗？')) {
+    emit('logout')
+  }
 }
 </script>
 
@@ -44,7 +61,6 @@ function switchView(view) {
   top: 0;
   z-index: 100;
 }
-
 .nav {
   max-width: 1200px;
   margin: 0 auto;
@@ -55,14 +71,12 @@ function switchView(view) {
   flex-wrap: wrap;
   gap: 16px;
 }
-
 .logo {
   font-size: 1.5rem;
   font-weight: bold;
   color: #164a1e;
   cursor: pointer;
 }
-
 .nav-links {
   list-style: none;
   display: flex;
@@ -71,7 +85,6 @@ function switchView(view) {
   padding: 0;
   flex-wrap: wrap;
 }
-
 .nav-links li a {
   text-decoration: none;
   color: #555;
@@ -81,13 +94,34 @@ function switchView(view) {
   padding-bottom: 4px;
   font-size: 14px;
 }
-
 .nav-links li a:hover {
   color: #164a1e;
 }
-
 .nav-links li a.active {
   color: #164a1e;
   border-bottom: 2px solid #164a1e;
+}
+.user-area {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.username {
+  font-size: 13px;
+  color: #666;
+}
+.logout-btn {
+  padding: 6px 16px;
+  background: #f0f0f0;
+  color: #555;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.3s;
+}
+.logout-btn:hover {
+  background: #e74c3c;
+  color: white;
 }
 </style>

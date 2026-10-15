@@ -74,23 +74,67 @@
           </div>
         </div>
 
-        <div class="form-group">
+        <div class="form-group food-name-group">
           <label>食物名称</label>
-          <input 
-            v-model="formData.foodName" 
-            placeholder="输入食物名称，如：米饭"
-            @blur="autoFillNutrition"
+          <input
+            v-model="foodKeyword"
+            placeholder="输入食物名称关键词，如：米饭、牛奶、苹果"
+            @focus="showSuggestions = true"
+            @input="onFoodInput"
+            @blur="onFoodBlur"
+            autocomplete="off"
           />
+          <!-- 联想下拉 -->
+          <div v-if="showSuggestions && foodSuggestions.length > 0" class="suggestions">
+            <div
+              v-for="item in foodSuggestions"
+              :key="item.name"
+              class="suggestion-item"
+              @mousedown.prevent="selectFood(item)"
+            >
+              <span class="sug-name">{{ item.name }}</span>
+              <span class="sug-info">{{ item.portion }} · {{ item.calories }}千卡</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 已选食物信息 + 分量选择 -->
+        <div v-if="selectedFood" class="selected-food-box">
+          <div class="selected-food-info">
+            <span class="selected-label">已选：</span>
+            <span class="selected-name">{{ selectedFood.name }}</span>
+            <span class="selected-tag" :style="{ background: getCategoryColor(selectedFood.category) }">
+              {{ getCategoryLabel(selectedFood.category) }}
+            </span>
+          </div>
+
+          <div class="portion-options">
+            <span class="portion-label">参考分量：</span>
+            <button
+              v-for="(opt, idx) in selectedFood.portionOptions"
+              :key="idx"
+              class="portion-chip"
+              :class="{ active: formData.portionText === opt.label }"
+              @click="choosePortion(opt)"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>分量 (克)</label>
-            <input v-model.number="formData.portion" type="number" placeholder="100" @change="autoFillNutrition" />
+            <input
+              v-model.number="formData.portion"
+              type="number"
+              placeholder="100"
+              @input="recalcCalories"
+            />
           </div>
           <div class="form-group">
-            <label>预估热量 (千卡)</label>
-            <input v-model.number="formData.calories" type="number" placeholder="自动计算或手动输入" />
+            <label>热量 (千卡)</label>
+            <input v-model.number="formData.calories" type="number" placeholder="自动计算" />
           </div>
         </div>
 
@@ -126,13 +170,12 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { FOOD_CATEGORIES, findFoodInfo } from '../../data/foodDatabase'
+import { FOOD_CATEGORIES, FOOD_DATABASE, findFoodInfo } from '../../data/foodDatabase'
 
 const props = defineProps({
   meals: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['update'])
-
 const mealTypes = [
   { value: 'breakfast', label: '早上', icon: '🌅' },
   { value: 'morning', label: '上午', icon: '☀️' },
@@ -141,8 +184,12 @@ const mealTypes = [
   { value: 'dinner', label: '晚上', icon: '🌙' },
   { value: 'night', label: '夜宵', icon: '🌃' }
 ]
-
 const foodCategories = FOOD_CATEGORIES
+
+const foodKeyword = ref('')
+const showSuggestions = ref(false)
+const selectedFood = ref(null)  // 选中的食物，含 { name, category, calories, portionOptions }
+const foodSuggestions = ref([])
 
 // 选中的日期
 const selectedDate = ref(new Date().toISOString().split('T')[0])
@@ -159,6 +206,7 @@ function getEmptyForm() {
     mealType: 'breakfast',
     foodName: '',
     portion: 100,
+    portionText: '',
     calories: 0,
     category: 'staple',
     feeling: ''
@@ -180,7 +228,100 @@ function getMealsByType(type) {
   return todayMeals.value.filter(m => m.mealType === type)
 }
 
-// 自动填充营养信息
+/**
+ * 把 "1个(约100g)" / "1碗(250g)" / "100g" 这类字符串
+ * 解析成 [{ label: '1个', grams: 100 }, ...]
+ */
+function parsePortionOptions(portionStr, baseCalories) {
+  if (!portionStr) return []
+  const options = []
+  const text = String(portionStr)
+  // 匹配 "1个(约100g)" 或 "1碗(250g)" 这类
+  const regex = /([^()]+?)\(约?(\d+)\s*g?\)/g
+  let m
+  while ((m = regex.exec(text)) !== null) {
+    const label = m[1].trim()
+    const grams = Number(m[2])
+    if (grams > 0) options.push({ label, grams })
+  }
+  // 匹配 "100g" 这种只有克重的
+  if (options.length === 0) {
+    const gm = text.match(/(\d+)\s*g/)
+    if (gm) options.push({ label: `${gm[1]}g`, grams: Number(gm[1]) })
+  }
+  return options
+}
+/* ---------- 输入时检索食物库 ---------- */
+function onFoodInput() {
+  const kw = foodKeyword.value.trim()
+  showSuggestions.value = true
+  if (!kw) {
+    foodSuggestions.value = []
+    return
+  }
+  // 模糊搜索：包含关键词的都列出
+  foodSuggestions.value = Object.entries(FOOD_DATABASE)
+    .filter(([name]) => name.includes(kw))
+    .slice(0, 10)  // 最多显示 10 条
+    .map(([name, info]) => ({
+      name,
+      category: info.category,
+      calories: info.calories,
+      portion: info.portion
+    }))
+}
+function onFoodBlur() {
+  // 延迟关闭，让点击事件能触发
+  setTimeout(() => { showSuggestions.value = false }, 150)
+}
+/* ---------- 选中某个食物 ---------- */
+function selectFood(item) {
+  foodKeyword.value = item.name
+  showSuggestions.value = false
+  // 保存食物原始信息
+  selectedFood.value = {
+    name: item.name,
+    category: item.category,
+    calories: item.calories,  // 每份热量（不是每 100g）
+    portion: item.portion,
+    portionOptions: parsePortionOptions(item.portion, item.calories)
+  }
+  // 默认填入第一项分量
+  const firstOpt = selectedFood.value.portionOptions[0]
+  if (firstOpt) {
+    formData.value.portion = firstOpt.grams
+    formData.value.portionText = firstOpt.label
+    // 默认热量 = 该食物的整份热量（portion 即数据库里的一份）
+    formData.value.calories = item.calories
+  } else {
+    formData.value.portion = 100
+    formData.value.portionText = ''
+    formData.value.calories = item.calories
+  }
+  // 同步分类
+  formData.value.category = item.category
+  // 同步名称
+  formData.value.foodName = item.name
+}
+/* ---------- 选择参考分量 ---------- */
+function choosePortion(opt) {
+  formData.value.portionText = opt.label
+  formData.value.portion = opt.grams
+  // 按 "该食物每份热量 / 每份克重" 算出单位克热量，再 × 当前克重
+  const baseGrams = selectedFood.value.portionOptions[0]?.grams || 100
+  const baseCal = selectedFood.value.calories
+  formData.value.calories = Math.round(baseCal * opt.grams / baseGrams)
+}
+/* ---------- 手动改克重时重新计算 ---------- */
+function recalcCalories() {
+  if (!selectedFood.value) return
+  const baseGrams = selectedFood.value.portionOptions[0]?.grams || 100
+  const baseCal = selectedFood.value.calories
+  formData.value.calories = Math.round(baseCal * formData.value.portion / baseGrams)
+  // 手动输入克重后清掉参考标签
+  formData.value.portionText = ''
+}
+/* ---------- 手动输入食物名时兜底 ---------- */
 function autoFillNutrition() {
   if (!formData.value.foodName) return
   const info = findFoodInfo(formData.value.foodName)
@@ -220,35 +361,55 @@ function goToday() {
 function openAddModal() {
   editMode.value = false
   formData.value = getEmptyForm()
+  foodKeyword.value = ''
+  selectedFood.value = null
+  showSuggestions.value = false
   showModal.value = true
 }
 
 function editMeal(meal) {
   editMode.value = true
   formData.value = { ...meal }
+  foodKeyword.value = meal.foodName || ''
+  selectedFood.value = null
+  showSuggestions.value = false
+  // 如果该食物在库中，重新载入参考分量
+  const info = findFoodInfo(meal.foodName)
+  if (info) {
+    selectedFood.value = {
+      name: meal.foodName,
+      category: info.category,
+      calories: info.calories,
+      portion: info.portion,
+      portionOptions: parsePortionOptions(info.portion, info.calories)
+    }
+  }
   showModal.value = true
 }
 
 function closeModal() {
   showModal.value = false
+  foodKeyword.value = ''
+  selectedFood.value = null
+  showSuggestions.value = false
 }
 
 function saveMeal() {
+  // 用 foodKeyword 作为最终名称
+  formData.value.foodName = foodKeyword.value.trim() || formData.value.foodName
   if (!formData.value.foodName) {
     alert('请输入食物名称')
     return
   }
-  
   formData.value.date = selectedDate.value
   const newMeals = [...props.meals]
-  
   if (editMode.value) {
     const idx = newMeals.findIndex(m => m.id === formData.value.id)
     if (idx !== -1) newMeals[idx] = { ...formData.value }
   } else {
     newMeals.push({ ...formData.value, id: Date.now().toString() })
   }
-  
+
   emit('update', newMeals)
   closeModal()
 }
@@ -535,5 +696,87 @@ function deleteMeal(id) {
   border: none;
   border-radius: 8px;
   cursor: pointer;
+}
+
+.food-name-group {
+  position: relative;
+}
+
+.suggestions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  max-height: 260px;
+  overflow-y: auto;
+  z-index: 50;
+  margin-top: 4px;
+}
+
+.suggestion-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  cursor: pointer;
+  border-bottom: 1px solid #f0f0f0;
+  transition: background 0.2s;
+}
+.suggestion-item:last-child { border-bottom: none; }
+.suggestion-item:hover { background: #f0f9f3; }
+
+.sug-name { color: #333; font-size: 14px; }
+.sug-info { color: #999; font-size: 12px; }
+
+/* 已选食物信息 */
+.selected-food-box {
+  background: #f7fbf8;
+  border: 1px solid #d6ecdc;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+.selected-food-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.selected-label { font-size: 13px; color: #888; }
+.selected-name { font-weight: 600; color: #164a1e; }
+.selected-tag {
+  padding: 2px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  color: #333;
+}
+
+.portion-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.portion-label { font-size: 12px; color: #888; }
+
+.portion-chip {
+  padding: 5px 12px;
+  border: 1px solid #d6ecdc;
+  background: white;
+  border-radius: 16px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s;
+  color: #164a1e;
+}
+.portion-chip:hover { background: #e7f8e7; }
+.portion-chip.active {
+  background: #164a1e;
+  color: white;
+  border-color: #164a1e;
 }
 </style>

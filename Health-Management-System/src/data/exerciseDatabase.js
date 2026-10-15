@@ -5,7 +5,11 @@ export const EXERCISE_TYPES = [
   { value: 'walking', label: '步行', icon: '🚶', met: 3.5 },
   { value: 'cycling', label: '骑行', icon: '🚴', met: 7.5 },
   { value: 'swimming', label: '游泳', icon: '🏊', met: 8.0 },
-  { value: 'yoga', label: '瑜伽', icon: '🧘', met: 3.0 }
+  { value: 'yoga', label: '瑜伽', icon: '🧘', met: 3.0 },
+  { value: 'badminton', label: '球类运动', icon: '🏸', met: 5.0 },
+  { value: 'skiing', label: '滑雪', icon: '⛷️', met: 7.0 },
+  { value: 'hiking', label: '徒步', icon: '🥾', met: 4.0 },
+  { value: 'other', label: '其他', icon: '❓', met: 3.0 },
 ]
 
 export const INTENSITY_LEVELS = [
