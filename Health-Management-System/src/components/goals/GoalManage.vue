@@ -43,7 +43,8 @@
           <select v-model="localGoals.calorieGoal.type" @change="save">
             <option value="lose">减脂</option>
             <option value="maintain">维持</option>
-            <option value="gain">增肌</option>
+            <option value="musclegain">增肌</option>
+            <option value="weightgain">增重</option>
           </select>
         </div>
         <div class="form-group">

@@ -78,7 +78,7 @@
           <label>食物名称</label>
           <input
             v-model="foodKeyword"
-            placeholder="输入食物名称关键词，如：米饭、牛奶、苹果"
+            placeholder="输入食物名称关键词..."
             @focus="showSuggestions = true"
             @input="onFoodInput"
             @blur="onFoodBlur"
@@ -107,8 +107,7 @@
               {{ getCategoryLabel(selectedFood.category) }}
             </span>
           </div>
-
-          <div class="portion-options">
+          <div v-if="selectedFood.portionOptions && selectedFood.portionOptions.length" class="portion-options">
             <span class="portion-label">参考分量：</span>
             <button
               v-for="(opt, idx) in selectedFood.portionOptions"
@@ -119,6 +118,10 @@
             >
               {{ opt.label }}
             </button>
+          </div>
+
+          <div v-else class="unknown-food-hint">
+            💡 未收录食物，默认按 1 千卡/g 估算，可在下方手动修改克重。
           </div>
         </div>
 
@@ -158,11 +161,11 @@
           <label>餐后感受</label>
           <textarea v-model="formData.feeling" placeholder="记录用餐后的感受，如：很满足、有点撑..." rows="2"></textarea>
         </div>
-
         <div class="modal-actions">
           <button @click="saveMeal" class="save-btn">💾 保存</button>
           <button @click="closeModal" class="cancel-btn">取消</button>
         </div>
+        
       </div>
     </div>
   </div>
@@ -232,7 +235,7 @@ function getMealsByType(type) {
  * 把 "1个(约100g)" / "1碗(250g)" / "100g" 这类字符串
  * 解析成 [{ label: '1个', grams: 100 }, ...]
  */
-function parsePortionOptions(portionStr, baseCalories) {
+function parsePortionOptions(portionStr) {
   if (!portionStr) return []
   const options = []
   const text = String(portionStr)
@@ -255,12 +258,17 @@ function parsePortionOptions(portionStr, baseCalories) {
 function onFoodInput() {
   const kw = foodKeyword.value.trim()
   showSuggestions.value = true
+
   if (!kw) {
     foodSuggestions.value = []
+    selectedFood.value = null
+    formData.value.foodName = ''
+    formData.value.calories = 0
+    formData.value.category = 'staple'
     return
   }
   // 模糊搜索：包含关键词的都列出
-  foodSuggestions.value = Object.entries(FOOD_DATABASE)
+  const matches = Object.entries(FOOD_DATABASE)
     .filter(([name]) => name.includes(kw))
     .slice(0, 10)  // 最多显示 10 条
     .map(([name, info]) => ({
@@ -269,6 +277,23 @@ function onFoodInput() {
       calories: info.calories,
       portion: info.portion
     }))
+     foodSuggestions.value = matches
+
+    if (matches.length === 0) {
+      selectedFood.value = {
+        name: kw,            // 使用用户输入的名称
+        category: formData.value.category || 'staple',
+        calories: 0,
+        portion: '',
+        portionOptions: []
+      }
+    formData.value.foodName = kw
+    } 
+    else {
+      if (selectedFood.value && !matches.some(m => m.name === selectedFood.value.name)) {
+        selectedFood.value = null
+      }
+    }
 }
 function onFoodBlur() {
   // 延迟关闭，让点击事件能触发
@@ -284,42 +309,45 @@ function selectFood(item) {
     category: item.category,
     calories: item.calories,  // 每份热量（不是每 100g）
     portion: item.portion,
-    portionOptions: parsePortionOptions(item.portion, item.calories)
+    portionOptions: parsePortionOptions(item.portion)
   }
+  formData.value.category = item.category
+  formData.value.foodName = item.name
   // 默认填入第一项分量
   const firstOpt = selectedFood.value.portionOptions[0]
   if (firstOpt) {
     formData.value.portion = firstOpt.grams
-    formData.value.portionText = firstOpt.label
-    // 默认热量 = 该食物的整份热量（portion 即数据库里的一份）
     formData.value.calories = item.calories
   } else {
     formData.value.portion = 100
-    formData.value.portionText = ''
     formData.value.calories = item.calories
   }
-  // 同步分类
-  formData.value.category = item.category
-  // 同步名称
-  formData.value.foodName = item.name
 }
 /* ---------- 选择参考分量 ---------- */
 function choosePortion(opt) {
-  formData.value.portionText = opt.label
   formData.value.portion = opt.grams
-  // 按 "该食物每份热量 / 每份克重" 算出单位克热量，再 × 当前克重
-  const baseGrams = selectedFood.value.portionOptions[0]?.grams || 100
-  const baseCal = selectedFood.value.calories
-  formData.value.calories = Math.round(baseCal * opt.grams / baseGrams)
+  if (selectedFood.value) {
+    // 如果是从库中选的，按比例算
+    const baseGrams = selectedFood.value.portionOptions[0]?.grams || 100
+    const baseCal = selectedFood.value.calories
+    formData.value.calories = Math.round(baseCal * opt.grams / baseGrams)
+  } else {
+    // 非库中食物：按 1千卡/g 兜底
+    formData.value.calories = Math.round(opt.grams * 1.0)
+  }
 }
 /* ---------- 手动改克重时重新计算 ---------- */
 function recalcCalories() {
-  if (!selectedFood.value) return
-  const baseGrams = selectedFood.value.portionOptions[0]?.grams || 100
-  const baseCal = selectedFood.value.calories
-  formData.value.calories = Math.round(baseCal * formData.value.portion / baseGrams)
-  // 手动输入克重后清掉参考标签
-  formData.value.portionText = ''
+  if (selectedFood.value && selectedFood.value.portionOptions?.length) {
+    // 库中食物：按基准份量换算
+    const baseGrams = selectedFood.value.portionOptions[0].grams || 100
+    const baseCal = selectedFood.value.calories
+    formData.value.calories = Math.round(baseCal * formData.value.portion / baseGrams)
+  } 
+  else {
+    // 库外食物：按 1千卡/g 算个默认值
+    formData.value.calories = Math.round(formData.value.portion * 1.0)
+  }
 }
 /* ---------- 手动输入食物名时兜底 ---------- */
 function autoFillNutrition() {
@@ -364,6 +392,7 @@ function openAddModal() {
   foodKeyword.value = ''
   selectedFood.value = null
   showSuggestions.value = false
+  foodSuggestions.value = []
   showModal.value = true
 }
 
@@ -373,6 +402,7 @@ function editMeal(meal) {
   foodKeyword.value = meal.foodName || ''
   selectedFood.value = null
   showSuggestions.value = false
+  foodSuggestions.value = []
   // 如果该食物在库中，重新载入参考分量
   const info = findFoodInfo(meal.foodName)
   if (info) {
@@ -381,7 +411,7 @@ function editMeal(meal) {
       category: info.category,
       calories: info.calories,
       portion: info.portion,
-      portionOptions: parsePortionOptions(info.portion, info.calories)
+      portionOptions: parsePortionOptions(info.portion)
     }
   }
   showModal.value = true
@@ -392,15 +422,19 @@ function closeModal() {
   foodKeyword.value = ''
   selectedFood.value = null
   showSuggestions.value = false
+  foodSuggestions.value = []
 }
 
 function saveMeal() {
-  // 用 foodKeyword 作为最终名称
   formData.value.foodName = foodKeyword.value.trim() || formData.value.foodName
   if (!formData.value.foodName) {
     alert('请输入食物名称')
     return
   }
+  if (!formData.value.calories || formData.value.calories === 0) {
+    formData.value.calories = Math.round(formData.value.portion * 1.0)
+  }
+
   formData.value.date = selectedDate.value
   const newMeals = [...props.meals]
   if (editMode.value) {
@@ -778,5 +812,14 @@ function deleteMeal(id) {
   background: #164a1e;
   color: white;
   border-color: #164a1e;
+}
+
+.unknown-food-hint {
+  font-size: 12px;
+  color: #e67e22;
+  background: #fff7e6;
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-top: 8px;
 }
 </style>
