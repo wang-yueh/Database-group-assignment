@@ -11,7 +11,7 @@
         <div class="form-group">
           <label>用户名</label>
           <input
-            v-model.trim="loginForm.username"
+            v-model.trim="loginForm.userId"
             type="text"
             placeholder="请输入用户名"
             autocomplete="username"
@@ -42,11 +42,23 @@
         <div class="form-group">
           <label>用户名</label>
           <input
-            v-model.trim="registerForm.username"
+            v-model.trim="registerForm.userId"
             type="text"
             placeholder="设置用户名（至少 2 位）"
             autocomplete="username"
           />
+        </div>
+        <div class="form-group">
+          <label>性别</label>
+          <select v-model="registerForm.gender">
+            <option value="">请选择性别</option>
+            <option value="男">男</option>
+            <option value="女">女</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>出生年月</label>
+          <input type="month" v-model="registerForm.birthYm" />
         </div>
         <div class="form-group">
           <label>密码</label>
@@ -82,18 +94,20 @@
 
 <script setup>
 import { ref, reactive } from 'vue'
-import { register, useAuth } from '../../composables/useAuth'
+
+import { useAuth } from '../../composables/useAuth'
+import { registerApi } from '../../api'
 
 const emit = defineEmits(['login-success'])
+const { doLogin, doLogout } = useAuth()
 
-const { doLogin } = useAuth()
-
-const mode = ref('login') // 'login' | 'register'
+const mode = ref('login') 
 const message = ref('')
 const msgType = ref('error')
 
-const loginForm = reactive({ username: '', password: '' })
-const registerForm = reactive({ username: '', password: '', confirm: '' })
+
+const loginForm = reactive({ userId: '', password: '' })
+const registerForm = reactive({ userId: '', password: '', confirm: '', gender: '', birthYm: '' })
 
 function goRegister() {
   mode.value = 'register'
@@ -104,8 +118,8 @@ function goLogin() {
   message.value = ''
 }
 
-function handleLogin() {
-  const res =doLogin(loginForm.username, loginForm.password)
+async function handleLogin() {
+  const res = await doLogin(loginForm.userId, loginForm.password)
   if (res.success) {
     msgType.value = 'success'
     message.value = '登录成功，正在进入…'
@@ -116,27 +130,64 @@ function handleLogin() {
   }
 }
 
-function handleRegister() {
+async function handleRegister() {
+  if (!registerForm.userId || !registerForm.password) {
+    msgType.value = 'error'
+    message.value = '用户名和密码不能为空'
+    return
+  }
+  if (registerForm.userId.length < 2) {
+    msgType.value = 'error'
+    message.value = '用户名至少 2 位'
+    return
+  }
+  if (registerForm.password.length < 4) {
+    msgType.value = 'error'
+    message.value = '密码至少 4 位'
+    return
+  }
   if (registerForm.password !== registerForm.confirm) {
     msgType.value = 'error'
     message.value = '两次密码不一致'
     return
   }
-
-  const res = register(registerForm.username, registerForm.password)
-  if (res.success) {
-    msgType.value = 'success'
-    message.value = '注册成功，请登录'
-    // 自动切回登录并填入用户名
-    loginForm.username = registerForm.username
-    loginForm.password = ''
-    registerForm.username = ''
-    registerForm.password = ''
-    registerForm.confirm = ''
-    setTimeout(() => { mode.value = 'login' }, 600)
-  } else {
+  if (!registerForm.gender) {
     msgType.value = 'error'
-    message.value = res.message
+    message.value = '请选择性别'
+    return
+  }
+  if (!registerForm.birthYm) {
+    msgType.value = 'error'
+    message.value = '请选择出生年月'
+    return
+  }
+
+  try {
+    // birth_ym 为 DATE 类型，month 输入得到 YYYY-MM，补全为月初日期
+    const { data } = await registerApi({
+      user_id: registerForm.userId,
+      password: registerForm.password,
+      gender: registerForm.gender,
+      birth_ym: registerForm.birthYm.length === 7 ? `${registerForm.birthYm}-01` : registerForm.birthYm
+    })
+    if (data.success) {
+      msgType.value = 'success'
+      message.value = '注册成功，正在登录…'
+      // 注册成功后自动登录，新用户数据立即可用
+      const res = await doLogin(registerForm.userId, registerForm.password)
+      if (res.success) {
+        setTimeout(() => emit('login-success'), 400)
+      } else {
+        msgType.value = 'error'
+        message.value = res.message
+      }
+    } else {
+      msgType.value = 'error'
+      message.value = data.message
+    }
+  } catch (e) {
+    msgType.value = 'error'
+    message.value = e.response?.data?.message || '注册失败'
   }
 }
 </script>
@@ -186,7 +237,8 @@ function handleRegister() {
   color: #555;
   font-weight: 500;
 }
-.form-group input {
+.form-group input,
+.form-group select {
   width: 100%;
   padding: 12px 14px;
   border: 1px solid #ddd;
@@ -195,7 +247,8 @@ function handleRegister() {
   box-sizing: border-box;
   transition: border-color 0.3s;
 }
-.form-group input:focus {
+.form-group input:focus,
+.form-group select:focus {
   outline: none;
   border-color: #164a1e;
 }

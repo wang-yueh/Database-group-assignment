@@ -107,7 +107,7 @@ const props = defineProps({
   exercises: { type: Array, default: () => [] },
   profile: { type: Object, default: () => ({ weight: 65 }) }
 })
-const emit = defineEmits(['update'])
+const emit = defineEmits(['add', 'delete'])
 
 const exerciseTypes = EXERCISE_TYPES
 const intensityLevels = INTENSITY_LEVELS
@@ -175,15 +175,19 @@ function closeModal() {
 }
 
 function saveExercise() {
-  formData.value.calories = calculatedCalories.value
-  const newList = [...props.exercises, { ...formData.value, id: Date.now().toString() }]
-  emit('update', newList)
+  emit('add', {
+    date: formData.value.date,
+    type: formData.value.type,
+    duration: formData.value.duration,
+    intensity: formData.value.intensity,
+    calories: calculatedCalories.value
+  })
   closeModal()
 }
 
 function deleteExercise(id) {
   if (confirm('确定删除这条记录吗？')) {
-    emit('update', props.exercises.filter(e => e.id !== id))
+    emit('delete', id)
   }
 }
 </script>

@@ -38,7 +38,7 @@
         <div v-for="meal in getMealsByType(mealType.value)" :key="meal.id" class="meal-item">
           <div class="meal-info">
             <span class="food-name">{{ meal.foodName }}</span>
-            <span class="food-portion">{{ meal.portion }}g</span>
+            <span class="food-portion">{{ meal.portion }}</span>
             <span class="food-category" :style="{ background: getCategoryColor(meal.category) }">
               {{ getCategoryLabel(meal.category) }}
             </span>
@@ -175,6 +175,12 @@
 import { ref, computed, watch } from 'vue'
 import { FOOD_CATEGORIES, FOOD_DATABASE, findFoodInfo } from '../../data/foodDatabase'
 
+import { addDietApi, deleteDietApi } from '../../api';
+import { useAuth } from '../../composables/useAuth';
+import { useStorage } from '../../composables/useStorage';
+import { MEAL_TO_DB, FOOD_CATEGORY_TO_DB } from '../../utils/dbMaps';
+const { currentUser } = useAuth();
+
 const props = defineProps({
   meals: { type: Array, default: () => [] }
 })
@@ -194,8 +200,8 @@ const showSuggestions = ref(false)
 const selectedFood = ref(null)  // 选中的食物，含 { name, category, calories, portionOptions }
 const foodSuggestions = ref([])
 
-// 选中的日期
-const selectedDate = ref(new Date().toISOString().split('T')[0])
+// 选中的日期：使用模块级共享状态，切换导航后保留所选日期，不自动跳回今天
+const { dietSelectedDate: selectedDate } = useStorage()
 
 // 弹窗状态
 const showModal = ref(false)
@@ -267,34 +273,45 @@ function onFoodInput() {
     formData.value.category = 'staple'
     return
   }
-  // 模糊搜索：包含关键词的都列出
+
   const matches = Object.entries(FOOD_DATABASE)
     .filter(([name]) => name.includes(kw))
-    .slice(0, 10)  // 最多显示 10 条
     .map(([name, info]) => ({
       name,
       category: info.category,
       calories: info.calories,
-      portion: info.portion
+      portion: info.portion,
+      // 计算相关度分数
+      score: name === kw ? 100 : (name.startsWith(kw) ? 50 : (name.includes(kw) ? 10 : 0))
     }))
-     foodSuggestions.value = matches
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 60) 
+    .map(item => {
+      delete item.score 
+      return item
+    })
 
-    if (matches.length === 0) {
-      selectedFood.value = {
-        name: kw,            // 使用用户输入的名称
-        category: formData.value.category || 'staple',
-        calories: 0,
-        portion: '',
-        portionOptions: []
-      }
-    formData.value.foodName = kw
-    } 
-    else {
-      if (selectedFood.value && !matches.some(m => m.name === selectedFood.value.name)) {
-        selectedFood.value = null
-      }
+  foodSuggestions.value = matches
+
+  if (matches.length === 0) {
+    // 未匹配到
+    selectedFood.value = {
+      name: kw,
+      category: 'other',
+      calories: 0,
+      portion: '',
+      portionOptions: []
     }
+    formData.value.foodName = kw
+    formData.value.category = 'other'
+  } else {
+    // 匹配到了，如果当前没选或名称变了，清空选中状态
+    if (selectedFood.value && !matches.some(m => m.name === selectedFood.value.name)) {
+      selectedFood.value = null
+    }
+  }
 }
+
 function onFoodBlur() {
   // 延迟关闭，让点击事件能触发
   setTimeout(() => { showSuggestions.value = false }, 150)
@@ -425,32 +442,38 @@ function closeModal() {
   foodSuggestions.value = []
 }
 
-function saveMeal() {
-  formData.value.foodName = foodKeyword.value.trim() || formData.value.foodName
-  if (!formData.value.foodName) {
-    alert('请输入食物名称')
-    return
-  }
-  if (!formData.value.calories || formData.value.calories === 0) {
-    formData.value.calories = Math.round(formData.value.portion * 1.0)
-  }
+async function saveMeal() {
+  if (!formData.value.foodName) return alert('请输入食物名称');
+  if (!formData.value.calories) formData.value.calories = Math.round(formData.value.portion);
 
-  formData.value.date = selectedDate.value
-  const newMeals = [...props.meals]
-  if (editMode.value) {
-    const idx = newMeals.findIndex(m => m.id === formData.value.id)
-    if (idx !== -1) newMeals[idx] = { ...formData.value }
-  } else {
-    newMeals.push({ ...formData.value, id: Date.now().toString() })
-  }
+  try {
+    await addDietApi({
+      user_id: currentUser.value.user_id,
+      record_date: selectedDate.value,
+      meal: MEAL_TO_DB[formData.value.mealType] || formData.value.mealType,
+      food_name: formData.value.foodName,
+      portion: formData.value.portion + 'g',
+      calories_kcal: formData.value.calories,
+      food_category: FOOD_CATEGORY_TO_DB[formData.value.category] || formData.value.category,
+      note: formData.value.feeling
+    });
+    
+    // 已写入后端数据库，通知父组件重新拉取
+    emit('update');
 
-  emit('update', newMeals)
-  closeModal()
+    closeModal();
+  } catch (e) {
+    alert('保存失败');
+  }
 }
 
-function deleteMeal(id) {
-  if (confirm('确定删除这条记录吗？')) {
-    emit('update', props.meals.filter(m => m.id !== id))
+async function deleteMeal(id) {
+  if (!confirm('确定删除吗？')) return;
+  try {
+    await deleteDietApi(id);
+    emit('update');
+  } catch (e) {
+    alert('删除失败');
   }
 }
 </script>

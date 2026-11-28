@@ -24,8 +24,8 @@
 
 <script setup>
 import { computed } from 'vue'
-import { getCurrentUser } from '../../composables/useAuth'
-
+import { useAuth } from '../../composables/useAuth'
+const { currentUser, doLogout } = useAuth()
 defineProps({
   currentView: { type: String, default: 'dashboard' }
 })
@@ -40,7 +40,7 @@ const navItems = [
   { value: 'goals', label: '目标管理', icon: '🎯' },
   { value: 'analysis', label: '营养分析', icon: '📈' }
 ]
-const username = computed(() => getCurrentUser()?.username || '未登录')
+const username = computed(() => currentUser.value?.user_id || '未登录')
 
 function switchView(view) {
   emit('switch-view', view)
@@ -48,7 +48,8 @@ function switchView(view) {
 
 function handleLogout() {
   if (confirm('确定要退出登录吗？')) {
-    emit('logout')
+    doLogout()
+    window.location.reload()  
   }
 }
 </script>
