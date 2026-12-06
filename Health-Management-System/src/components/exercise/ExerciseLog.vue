@@ -9,19 +9,19 @@
     <div class="stats-grid">
       <div class="stat-card">
         <div class="stat-label">今日运动</div>
-        <div class="stat-value">{{ todayMinutes }} 分钟</div>
+        <div class="stat-value">{{ Math.round(Number(todayMinutes)) || 0 }} 分钟</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">今日消耗</div>
-        <div class="stat-value">{{ todayCalories }} 千卡</div>
+        <div class="stat-value">{{ Math.round(Number(todayCalories)) || 0 }} 千卡</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">本周运动</div>
-        <div class="stat-value">{{ weekMinutes }} 分钟</div>
+        <div class="stat-value">{{ Math.round(Number(weekMinutes)) || 0 }} 分钟</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">累计消耗</div>
-        <div class="stat-value">{{ totalCalories }} 千卡</div>
+        <div class="stat-value">{{ Math.round(Number(totalCalories)) || 0 }} 千卡</div>
       </div>
     </div>
 
@@ -94,8 +94,22 @@
           <button @click="saveExercise" class="save-btn">💾 保存</button>
           <button @click="closeModal" class="cancel-btn">取消</button>
         </div>
+
       </div>
     </div>
+
+    <!-- 警告弹窗 -->
+    <div v-if="showWeightWarning" class="modal-mask" @click.self="showWeightWarning = false">
+      <div class="modal-container warn-modal">
+        <h2>⚠️ 缺少体重信息</h2>
+        <p>为了准确计算运动消耗的热量，请先在“身体指标”中填写您的体重。</p>
+        <div class="modal-actions">
+          <button class="save-btn" @click="goToBodyMetrics">去填写体重</button>
+          <button class="cancel-btn" @click="showWeightWarning = false">取消</button>
+        </div>
+      </div>
+    </div>
+
   </div>
 </template>
 
@@ -105,9 +119,9 @@ import { EXERCISE_TYPES, INTENSITY_LEVELS, calculateCaloriesBurned } from '../..
 
 const props = defineProps({
   exercises: { type: Array, default: () => [] },
-  profile: { type: Object, default: () => ({ weight: 65 }) }
+  profile: { type: Object, default: () => ({ weight: 0 }) }
 })
-const emit = defineEmits(['add', 'delete'])
+const emit = defineEmits(['update', 'add', 'switch-view'])
 
 const exerciseTypes = EXERCISE_TYPES
 const intensityLevels = INTENSITY_LEVELS
@@ -128,16 +142,23 @@ function getEmptyForm() {
 
 const today = new Date().toISOString().split('T')[0]
 const todayExercises = computed(() => props.exercises.filter(e => e.date === today))
-const todayMinutes = computed(() => todayExercises.value.reduce((s, e) => s + (e.duration || 0), 0))
-const todayCalories = computed(() => todayExercises.value.reduce((s, e) => s + (e.calories || 0), 0))
-const totalCalories = computed(() => props.exercises.reduce((s, e) => s + (e.calories || 0), 0))
+
+const todayMinutes = computed(() => 
+  Math.round(todayExercises.value.reduce((s, e) => s + (Number(e.duration) || 0), 0))
+)
+const todayCalories = computed(() => 
+  Math.round(todayExercises.value.reduce((s, e) => s + (Number(e.calories) || 0), 0))
+)
+const totalCalories = computed(() => 
+  Math.round(props.exercises.reduce((s, e) => s + (Number(e.calories) || 0), 0))
+)
 
 const weekMinutes = computed(() => {
   const weekAgo = new Date()
   weekAgo.setDate(weekAgo.getDate() - 7)
-  return props.exercises
+  return Math.round(props.exercises
     .filter(e => new Date(e.date) >= weekAgo)
-    .reduce((s, e) => s + (e.duration || 0), 0)
+    .reduce((s, e) => s + (Number(e.duration) || 0), 0))
 })
 
 const sortedExercises = computed(() => {
@@ -153,6 +174,8 @@ const calculatedCalories = computed(() => {
   )
 })
 
+const showWeightWarning = ref(false)
+
 function getExerciseIcon(type) {
   const t = exerciseTypes.find(t => t.value === type)
   return t ? t.icon : '🏃'
@@ -166,15 +189,36 @@ function getIntensityLabel(intensity) {
   return l ? l.label : intensity
 }
 
+// 打开记录运动弹窗
 function openAddModal() {
+  // ✅ 判断体重是否有效
+  if (!props.profile || !props.profile.weight || props.profile.weight <= 0) {
+    showWeightWarning.value = true
+    return // 拦截，不打开运动表单
+  }
+
+  // 体重正常，打开原本的表单
   formData.value = getEmptyForm()
   showModal.value = true
 }
+// 跳转到身体指标页
+function goToBodyMetrics() {
+  showWeightWarning.value = false
+  emit('switch-view', 'body') // 通知父组件切换视图
+}
+
 function closeModal() {
   showModal.value = false
 }
 
 function saveExercise() {
+  const w = Number(props.profile?.weight)
+  if (!w || w <= 0) {
+    alert('体重信息无效，请先在身体指标中填写体重')
+    closeModal()
+    return
+  }
+
   emit('add', {
     date: formData.value.date,
     type: formData.value.type,
@@ -182,12 +226,13 @@ function saveExercise() {
     intensity: formData.value.intensity,
     calories: calculatedCalories.value
   })
+  
   closeModal()
 }
 
 function deleteExercise(id) {
   if (confirm('确定删除这条记录吗？')) {
-    emit('delete', id)
+    emit('delete', id) // ✅ 确保 App.vue 监听了 @delete
   }
 }
 </script>
@@ -410,5 +455,23 @@ h1 {
   border: none;
   border-radius: 8px;
   cursor: pointer;
+}
+
+/* 警告弹窗特有样式 */
+.warn-modal {
+  text-align: center;
+}
+
+.warn-modal h2 {
+  color: #9c393b;
+  margin-bottom: 16px;
+  transform: translateX(-2%); 
+}
+
+.warn-modal p {
+  color: #666;
+  font-size: 14px;
+  line-height: 1.6;
+  margin-bottom: 24px;
 }
 </style>

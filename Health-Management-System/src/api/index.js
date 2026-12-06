@@ -26,3 +26,6 @@ export const deleteExerciseApi = (id) => api.delete(`/exercise/${id}`);
 // 目标
 export const getGoalsApi = (userId) => api.get(`/goals/${userId}`);
 export const updateGoalsApi = (userId, data) => api.put(`/goals/${userId}`, data);
+
+// 账户注销
+export const deleteUserApi = (userId) => api.delete(`/user/${userId}`);

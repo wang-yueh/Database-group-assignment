@@ -20,19 +20,19 @@
       <div class="calorie-balance">
         <div class="balance-item intake">
           <div class="balance-label">摄入</div>
-          <div class="balance-value">{{ totalIntake }}</div>
+          <div class="balance-value">{{ Number(totalIntake) || 0 }}</div>
           <div class="balance-unit">千卡</div>
         </div>
         <div class="balance-symbol">−</div>
         <div class="balance-item burned">
-          <div class="balance-label">消耗</div>
-          <div class="balance-value">{{ totalBurned }}</div>
+          <div class="balance-label">消耗(基础代谢+运动)</div>
+          <div class="balance-value">{{ Number(totalBurned) || 0 }}</div>
           <div class="balance-unit">千卡</div>
         </div>
         <div class="balance-symbol">=</div>
         <div class="balance-item net" :class="{ surplus: netCalories > 0, deficit: netCalories < 0 }">
           <div class="balance-label">净热量</div>
-          <div class="balance-value">{{ netCalories > 0 ? '+' : '' }}{{ netCalories }}</div>
+          <div class="balance-value">{{ netCalories > 0 ? '+' : '' }}{{ Number(netCalories) || 0 }}</div>
           <div class="balance-unit">千卡</div>
         </div>
       </div>
@@ -60,7 +60,7 @@
     </div>
 
     <!-- 简易折线图：热量趋势 -->
-    <div class="chart-card">
+    <div v-if="selectedRange !== 1" class="chart-card">
       <h2>热量摄入趋势</h2>
       <div class="simple-line-chart">
         <svg viewBox="0 0 400 150" preserveAspectRatio="none" class="line-svg">
@@ -86,7 +86,7 @@
     </div>
 
     <!-- 个性化建议 -->
-    <div class="suggestions-card">
+    <div v-if="selectedRange === 1" class="suggestions-card">
       <h2>💡 个性化建议</h2>
       <div v-if="suggestions.length === 0" class="empty">暂无建议</div>
       <div 
@@ -145,14 +145,31 @@ const rangeExercises = computed(() => {
   return props.exercises.filter(e => dateRange.value.includes(e.date))
 })
 
-const totalIntake = computed(() => rangeMeals.value.reduce((s, m) => s + (Number(m.calories) || 0), 0))
-const totalBurned = computed(() => rangeExercises.value.reduce((s, e) => s + (e.calories || 0), 0))
+const totalIntake = computed(() => Math.round(rangeMeals.value.reduce((s, m) => s + (Number(m.calories) || 0), 0)))
+
+// 总消耗 = (基础TDEE × 统计天数) + 统计范围内的额外运动消耗
+const totalBurned = computed(() => {
+  const baseBurned = dailyTDEE.value * selectedRange.value
+  const exerciseBurned = rangeExercises.value.reduce((s, e) => s + (Number(e.calories) || 0), 0)
+  
+  return Math.round(baseBurned + exerciseBurned)
+})
+
 const netCalories = computed(() => totalIntake.value - totalBurned.value)
+
+const dailyTDEE = computed(() => {
+  const p = props.profile
+  if (!p || !p.weight || !p.height || !p.birthDate) return 1800
+
+  const age = new Date().getFullYear() - new Date(p.birthDate).getFullYear()
+  const bmr = calculateBMR(p.gender, p.weight, p.height, age)
+  return calculateTDEE(bmr, p.activityLevel || 'light')
+})
 
 // 膳食结构
 const dietStructure = computed(() => {
   const structure = analyzeDietStructure(rangeMeals.value)
-  const total = structure.reduce((s, c) => s + c.count, 0)
+  const total = structure.reduce((s, c) => s + (Number(c.count) || 0), 0)
   return structure.map(c => ({
     ...c,
     percentage: total > 0 ? Math.round(c.count / total * 100) : 0
@@ -169,7 +186,7 @@ const dataPoints = computed(() => {
   
   dateRange.value.forEach((date, idx) => {
     const dayMeals = props.dietLogs.filter(m => m.date === date)
-    const cal = calculateDailyIntake(dayMeals)
+    const cal = Math.round(dayMeals.reduce((s, m) => s + (Number(m.calories) || 0), 0))
     const x = (idx / Math.max(dateRange.value.length - 1, 1)) * 380 + 10
     const y = 140 - (cal / maxCal) * 130
     points.push({ x, y, cal, date })
@@ -256,6 +273,7 @@ h1 {
 
 h2 {
   margin-top: 0;
+  margin-bottom: 16px;
   color: #333;
   font-size: 18px;
 }

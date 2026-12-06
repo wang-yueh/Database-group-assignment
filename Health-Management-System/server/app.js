@@ -214,6 +214,39 @@ app.put('/api/goals/:userId', async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3003;
+
+/* ==================== 注销账户 ==================== */
+app.delete('/api/user/:userId', async (req, res) => {
+  const { userId } = req.params;
+  
+  // const { password } = req.body;
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction(); // 开启事务
+
+    await connection.query('DELETE FROM diet_records WHERE user_id=?', [userId]);
+    await connection.query('DELETE FROM exercise_records WHERE user_id=?', [userId]);
+    await connection.query('DELETE FROM goals WHERE user_id=?', [userId]);
+
+    const [result] = await connection.query('DELETE FROM users WHERE user_id=?', [userId]);
+
+    if (result.affectedRows === 0) {
+      await connection.rollback();
+      return res.status(404).json({ success: false, message: '用户不存在' });
+    }
+
+    await connection.commit(); // 提交事务
+    res.json({ success: true, message: '账户已注销' });
+  } catch (error) {
+    await connection.rollback();
+    console.error(error);
+    res.status(500).json({ success: false, message: '注销失败，请稍后重试' });
+  } finally {
+    connection.release();
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Backend started on http://localhost:${PORT}`);
 });

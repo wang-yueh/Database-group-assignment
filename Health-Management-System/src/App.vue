@@ -19,8 +19,8 @@
     <BodyMetrics v-else-if="currentView === 'body'" :profile="profile" @update="handleUpdateProfile" />
     
     <!-- 运动活动 -->
-    <ExerciseLog v-else-if="currentView === 'exercise'" :profile="profile" :exercises="exercises" @add="handleAddExercise" @delete="handleDeleteExercise" />
-    
+    <ExerciseLog v-else-if="currentView === 'exercise'" :exercises="exercises" :profile="profile" @add="handleAddExercise" @delete="handleDeleteExercise" @switch-view="currentView = $event" />
+   
     <!-- 目标管理 -->
     <GoalManage v-else-if="currentView === 'goals'" :goals="goals" :profile="profile" :exercises="exercises" @update="handleUpdateGoals" />
     
@@ -98,39 +98,47 @@ async function handleUpdateProfile(newData) {
     const birthYm = newData.birthDate
       ? (newData.birthDate.length === 7 ? `${newData.birthDate}-01` : newData.birthDate)
       : null
+
+    const toNull = (val) => (val === '' || val === undefined || val === null) ? null : val
+
     await updateUserApi(currentUser.value.user_id, {
       birth_ym: birthYm,
-      gender: GENDER_TO_DB[newData.gender] || newData.gender,
-      height_cm: newData.height ?? null,
-      weight_kg: newData.weight ?? null,
-      body_fat_pct: newData.bodyFat ?? null,
-      waist_cm: newData.waist ?? null,
-      systolic_bp: newData.bloodPressure?.systolic ?? null,
-      diastolic_bp: newData.bloodPressure?.diastolic ?? null,
-      resting_hr: newData.restingHeartRate ?? null,
-      activity_level: ACTIVITY_LEVEL_TO_DB[newData.activityLevel] || newData.activityLevel || null
+      gender: newData.gender === 'male' ? '男' : (newData.gender === 'female' ? '女' : newData.gender),
+      height_cm: toNull(newData.height),
+      weight_kg: toNull(newData.weight),
+      body_fat_pct: toNull(newData.bodyFat),
+      waist_cm: toNull(newData.waist),
+      systolic_bp: toNull(newData.bloodPressure?.systolic),
+      diastolic_bp: toNull(newData.bloodPressure?.diastolic),
+      resting_hr: toNull(newData.restingHeartRate),
+      activity_level: toNull(newData.activityLevel)
     })
+    // 如果成功，重新拉取
     await loadAllData()
   } catch (e) {
     console.error('保存身体指标失败:', e)
-    alert('保存身体指标失败')
+    // 如果是空数据引起的后端报错，这里不弹窗提示
+    // alert('保存身体指标失败') 
   }
 }
 
-async function handleAddExercise(exercise) {
+async function handleAddExercise(newExercise) {
   try {
+    // 字段映射：前端驼峰 -> 后端下划线
     await addExerciseApi({
       user_id: currentUser.value.user_id,
-      record_date: exercise.date,
-      exercise_type: EXERCISE_TYPE_TO_DB[exercise.type] || exercise.type,
-      duration_min: exercise.duration,
-      intensity: INTENSITY_TO_DB[exercise.intensity] || exercise.intensity,
-      calories_burned: exercise.calories
+      record_date: newExercise.date,
+      exercise_type: EXERCISE_TYPE_TO_DB[newExercise.type] || newExercise.type,
+      duration_min: newExercise.duration,
+      intensity: INTENSITY_TO_DB[newExercise.intensity] || newExercise.intensity,
+      calories_burned: newExercise.calories
     })
+    
+    // 保存成功后，重新从后端拉取最新的列表
     await loadAllData()
   } catch (e) {
     console.error('保存运动记录失败:', e)
-    alert('保存运动记录失败')
+    alert('保存失败，请检查网络')
   }
 }
 
@@ -140,24 +148,36 @@ async function handleDeleteExercise(id) {
     await loadAllData()
   } catch (e) {
     console.error('删除运动记录失败:', e)
-    alert('删除运动记录失败')
+    alert('删除失败')
   }
 }
 
 async function handleUpdateGoals(newData) {
   try {
+    const currentWeight = Number(profile.value?.weight) || 60
+    
+    let goalType = newData.calorieGoal?.type
+    if (!['减脂', '维持', '增肌', '增重'].includes(goalType)) {
+      goalType = '维持'
+    }
+
     await updateGoalsApi(currentUser.value.user_id, {
-      current_weight_kg: profile.value.weight ?? null,
-      target_weight_kg: newData.weightGoal?.target ?? null,
-      target_date: newData.weightGoal?.deadline || null,
-      goal_type: GOAL_TYPE_TO_DB[newData.calorieGoal?.type] || newData.calorieGoal?.type || null,
-      daily_target_kcal: newData.calorieGoal?.target ?? null,
-      weekly_exercise_min: newData.exerciseGoal?.weeklyMinutes ?? null
+      current_weight_kg: currentWeight,
+      target_weight_kg: newData.weightGoal?.target || currentWeight,
+      target_date: newData.weightGoal?.deadline || '2026-12-31',
+      goal_type: newData.calorieGoal?.type,
+      daily_target_kcal: newData.calorieGoal?.target || 1800,
+      weekly_exercise_min: newData.exerciseGoal?.weeklyMinutes || 150
     })
     await loadAllData()
   } catch (e) {
-    console.error('保存目标失败:', e)
-    alert('保存目标失败')
+    console.error('保存目标失败:', e.response?.data || e)
+    alert('保存目标失败: ' + (e.response?.data?.error || e.message))
   }
+}
+
+// 更新运动列表（如果是整体替换）
+function handleUpdateExercises(newExercises) {
+  exercises.value = newExercises
 }
 </script>

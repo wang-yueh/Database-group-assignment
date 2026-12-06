@@ -12,10 +12,11 @@
         </li>
       </ul>
 
-      <!-- 用户信息 + 退出 -->
+      <!-- 用户信息 + 退出 + 注销 -->
       <div class="user-area">
         <span class="username">👤 {{ username }}</span>
         <button class="logout-btn" @click="handleLogout">退出</button>
+        <button class="delete-btn" @click="handleDeleteAccount">注销</button>
       </div>
 
     </nav>
@@ -25,12 +26,14 @@
 <script setup>
 import { computed } from 'vue'
 import { useAuth } from '../../composables/useAuth'
-const { currentUser, doLogout } = useAuth()
+
 defineProps({
   currentView: { type: String, default: 'dashboard' }
 })
 
 const emit = defineEmits(['switch-view', 'logout'])
+
+const { currentUser, doLogout, doDeleteAccount } = useAuth()
 
 const navItems = [
   { value: 'dashboard', label: '首页', icon: '🏠' },
@@ -50,6 +53,25 @@ function handleLogout() {
   if (confirm('确定要退出登录吗？')) {
     doLogout()
     window.location.reload()  
+  }
+}
+
+async function handleDeleteAccount() {
+  const confirm1 = confirm('确定要注销账户吗？此操作将永久删除你的所有数据，且不可恢复！');
+  if (!confirm1) return;
+
+  const confirm2 = prompt('请输入 "确认注销" 以继续：');
+  if (confirm2 !== '确认注销') {
+    alert('输入不正确，已取消注销');
+    return;
+  }
+
+  const res = await doDeleteAccount(currentUser.value.user_id);
+  if (res.success) {
+    alert('账户已注销，即将返回登录页');
+    window.location.reload(); // 刷新页面，回到登录页
+  } else {
+    alert('注销失败：' + res.message);
   }
 }
 </script>
@@ -114,15 +136,32 @@ function handleLogout() {
 .logout-btn {
   padding: 6px 16px;
   background: #f0f0f0;
-  color: #555;
+  color: #4b4b4b;
   border: none;
   border-radius: 8px;
   cursor: pointer;
   font-size: 13px;
   transition: all 0.3s;
+  margin-left: 5px;
 }
 .logout-btn:hover {
-  background: #e74c3c;
+  background: #30458a;
   color: white;
+}
+
+.delete-btn {
+  padding: 6px 16px;
+  background: #ff4d4f;  /* 红色危险按钮 */
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.3s;
+  margin-left: 4px;
+}
+
+.delete-btn:hover {
+  background: #8f1f28;
 }
 </style>

@@ -225,6 +225,7 @@ export const FOOD_DATABASE = {
   '培根': { category: 'protein', calories: 90, portion: '2片(20g)' },
   '香肠': { category: 'protein', calories: 150, portion: '1根(50g)' },
   '热狗肠': { category: 'protein', calories: 150, portion: '1根' },
+  '烤肠': { category: 'protein', calories: 180, portion: '1根(70g)' },
   '午餐肉': { category: 'protein', calories: 120, portion: '3片(50g)' },
   '牛肉(水煮瘦)': { category: 'protein', calories: 125, portion: '100g' },
   '牛排(煎)': { category: 'protein', calories: 300, portion: '1块(150g)' },

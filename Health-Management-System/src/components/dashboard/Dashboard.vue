@@ -7,7 +7,7 @@
         <div class="card-icon">🍽️</div>
         <div class="card-content">
           <div class="card-label">今日摄入</div>
-          <div class="card-value">{{ todayIntake }}</div>
+          <div class="card-value">{{ Number(todayIntake) || 0 }}</div>
           <div class="card-unit">千卡</div>
         </div>
       </div>
@@ -16,7 +16,7 @@
         <div class="card-icon">🏃</div>
         <div class="card-content">
           <div class="card-label">今日消耗</div>
-          <div class="card-value">{{ todayBurned }}</div>
+          <div class="card-value">{{ Number(todayBurned) || 0 }}</div>
           <div class="card-unit">千卡</div>
         </div>
       </div>
@@ -35,7 +35,7 @@
         <div class="card-content">
           <div class="card-label">今日净热量</div>
           <div class="card-value" :class="{ surplus: netCalories > 0 }">
-            {{ netCalories > 0 ? '+' : '' }}{{ netCalories }}
+            {{ netCalories > 0 ? '+' : '' }}{{ Number(netCalories) || 0 }}
           </div>
           <div class="card-unit">千卡</div>
         </div>
@@ -77,18 +77,23 @@ defineEmits(['switch-view'])
 
 const today = new Date().toISOString().split('T')[0]
 
+// 今日摄入
 const todayIntake = computed(() => {
   const todayMeals = props.dietLogs.filter(m => m.date === today)
-  return calculateDailyIntake(todayMeals)
+  return Math.round(todayMeals.reduce((sum, m) => sum + (Number(m.calories) || 0), 0))
 })
 
+// 今日消耗
 const todayBurned = computed(() => {
-  return props.exercises
+  return Math.round(props.exercises
     .filter(e => e.date === today)
-    .reduce((s, e) => s + (e.calories || 0), 0)
+    .reduce((sum, e) => sum + (Number(e.calories) || 0), 0))
 })
 
-const netCalories = computed(() => todayIntake.value - todayBurned.value)
+// 今日净热量
+const netCalories = computed(() => {
+  return todayIntake.value - todayBurned.value
+})
 </script>
 
 <style scoped>

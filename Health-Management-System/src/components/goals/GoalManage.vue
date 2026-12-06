@@ -40,16 +40,23 @@
       <div class="form-row">
         <div class="form-group">
           <label>目标类型</label>
-          <select v-model="localGoals.calorieGoal.type" @change="save">
-            <option value="lose">减脂</option>
-            <option value="maintain">维持</option>
-            <option value="musclegain">增肌</option>
-            <option value="weightgain">增重</option>
+          <select v-model="localGoals.calorieGoal.type" @change="handleTypeChange">
+            <option value="减脂">减脂</option>
+            <option value="维持">维持</option>
+            <option value="增肌">增肌</option>
+            <option value="增重">增重</option>
           </select>
         </div>
+
         <div class="form-group">
           <label>每日目标热量 (千卡)</label>
+          <!-- 判断身高或体重是否缺失 -->
+          <div v-if="!profile.weight || !profile.height" class="missing-info-tip">
+            ⚠️ 请先在【身体指标】中补全身高与体重信息
+          </div>
+          <!-- 数据齐全时才显示输入框 -->
           <input 
+            v-else
             type="number" 
             v-model.number="localGoals.calorieGoal.target" 
             @change="save"
@@ -82,7 +89,8 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
+import { calculateBMR, calculateTDEE } from '../../utils/nutrition'
 
 const props = defineProps({
   goals: { type: Object, required: true },
@@ -91,16 +99,35 @@ const props = defineProps({
 })
 const emit = defineEmits(['update'])
 
+// 目标类型格式化函数
+function formatGoalType(type) {
+  const map = {
+    lose: '减脂', maintain: '维持', gain: '增肌', heavyGain: '增重'
+  }
+  if (['减脂', '维持', '增肌', '增重'].includes(type)) return type
+  return map[type] || '维持'
+}
+
+// 初始化本地数据
 const localGoals = ref({
   weightGoal: { target: null, deadline: '' },
-  calorieGoal: { target: 1800, type: 'maintain' },
-  exerciseGoal: { weeklyMinutes: 150 },
-  ...JSON.parse(JSON.stringify(props.goals))
+  calorieGoal: { target: 1800, type: '维持' },
+  exerciseGoal: { weeklyMinutes: 150 }
 })
 
+// 监听父组件数据变化，同步并格式化
 watch(() => props.goals, (newVal) => {
-  localGoals.value = { ...localGoals.value, ...JSON.parse(JSON.stringify(newVal)) }
-}, { deep: true })
+  if (!newVal) return
+  localGoals.value = {
+    weightGoal: { target: null, deadline: '', ...(newVal.weightGoal || {}) },
+    calorieGoal: { target: 1800, type: '维持', ...(newVal.calorieGoal || {}) },
+    exerciseGoal: { weeklyMinutes: 150, ...(newVal.exerciseGoal || {}) }
+  }
+  const validTypes = ['减脂', '维持', '增肌', '增重']
+  if (!validTypes.includes(localGoals.value.calorieGoal.type)) {
+    localGoals.value.calorieGoal.type = '维持'
+  }
+}, { deep: true, immediate: true })
 
 // 体重进度
 const weightProgress = computed(() => {
@@ -125,18 +152,53 @@ const weightProgressText = computed(() => {
 const weekMinutes = computed(() => {
   const weekAgo = new Date()
   weekAgo.setDate(weekAgo.getDate() - 7)
-  return props.exercises
+  return Math.round(props.exercises
     .filter(e => new Date(e.date) >= weekAgo)
-    .reduce((s, e) => s + (e.duration || 0), 0)
+    .reduce((s, e) => s + (Number(e.duration) || 0), 0))
 })
 
 const exerciseProgress = computed(() => {
-  return Math.min((weekMinutes.value / (localGoals.value.exerciseGoal.weeklyMinutes || 1)) * 100, 100)
+  const target = Number(localGoals.value.exerciseGoal.weeklyMinutes) || 0
+  if (target === 0) return 0
+  return Math.min((Number(weekMinutes.value) / target) * 100, 100)
 })
 
+// 保存函数
 function save() {
-  emit('update', { ...localGoals.value })
+  const dataToSave = JSON.parse(JSON.stringify(localGoals.value))
+  emit('update', dataToSave)
 }
+
+// 根据目标类型计算推荐热量
+function getRecommendedCalories(goalType) {
+  const p = props.profile
+  if (!p.weight || !p.height || !p.birthDate) return 1800
+
+  const age = new Date().getFullYear() - new Date(p.birthDate).getFullYear()
+  const bmr = calculateBMR(p.gender, p.weight, p.height, age)
+  const tdee = calculateTDEE(bmr, p.activityLevel || 'light')
+
+  if (goalType === '减脂') return Math.max(1200, tdee - 500)
+  if (goalType === '增肌') return tdee + 300
+  if (goalType === '增重') return tdee + 500
+  return tdee
+}
+
+function handleTypeChange() {
+  const newType = localGoals.value.calorieGoal.type
+  if (!props.profile.weight || !props.profile.height) {
+    save() 
+    return
+  }
+  localGoals.value.calorieGoal.target = getRecommendedCalories(newType)
+  save()
+}
+
+onMounted(() => {
+  if (localGoals.value.calorieGoal && !localGoals.value.calorieGoal.type) {
+    localGoals.value.calorieGoal.type = '维持'
+  }
+})
 </script>
 
 <style scoped>
@@ -209,5 +271,15 @@ h1 {
 .progress-text {
   font-size: 13px;
   color: #666;
+}
+
+.missing-info-tip {
+  padding: 10px 12px;
+  background-color: #fff2f0;
+  border: 1px solid #ffccc7;
+  border-radius: 6px;
+  color: #cf1322;
+  font-size: 13px;
+  line-height: 1.5;
 }
 </style>

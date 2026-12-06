@@ -67,34 +67,39 @@ async function loadAllData() {
 
     // 映射目标字段
     goals.value = gRes.data ? {
-      weightGoal: {
-        target: gRes.data.target_weight_kg,
-        deadline: gRes.data.target_date?.split('T')[0]
+      weightGoal: { 
+        target: gRes.data.target_weight_kg, 
+        deadline: gRes.data.target_date?.split('T')[0] 
       },
-      calorieGoal: {
-        target: gRes.data.daily_target_kcal,
-        type: GOAL_TYPE_FROM_DB[gRes.data.goal_type] || gRes.data.goal_type
+      calorieGoal: { 
+        target: gRes.data.daily_target_kcal, 
+        type: gRes.data.goal_type || '维持' // ✅ 这里如果后端是 null，立刻变为“维持”
       },
-      exerciseGoal: {
-        weeklyMinutes: gRes.data.weekly_exercise_min
+      exerciseGoal: { 
+        weeklyMinutes: gRes.data.weekly_exercise_min 
       }
-    } : {}
+    } : {
+      // 如果用户完全没目标记录，给一套默认值
+      weightGoal: { target: null, deadline: '' },
+      calorieGoal: { target: 1800, type: '维持' },
+      exerciseGoal: { weeklyMinutes: 150 }
+    }
 
     // 映射身体指标字段
     profile.value = uRes.data ? {
-      birthDate: uRes.data.birth_ym?.split('T')[0],
-      gender: GENDER_FROM_DB[uRes.data.gender] || uRes.data.gender,
-      height: uRes.data.height_cm,
-      weight: uRes.data.weight_kg,
-      bodyFat: uRes.data.body_fat_pct,
-      waist: uRes.data.waist_cm,
-      bloodPressure: {
-        systolic: uRes.data.systolic_bp,
-        diastolic: uRes.data.diastolic_bp
-      },
-      restingHeartRate: uRes.data.resting_hr,
-      activityLevel: activityLevelFromDb(uRes.data.activity_level)
-    } : {}
+    birthDate: uRes.data.birth_ym ? uRes.data.birth_ym.slice(0, 7) : '', 
+    gender: uRes.data.gender,
+    height: uRes.data.height_cm,
+    weight: uRes.data.weight_kg,
+    bodyFat: uRes.data.body_fat_pct,
+    waist: uRes.data.waist_cm,
+    bloodPressure: { 
+      systolic: uRes.data.systolic_bp, 
+      diastolic: uRes.data.diastolic_bp 
+    },
+    restingHeartRate: uRes.data.resting_hr,
+    activityLevel: uRes.data.activity_level || 'sedentary',
+  } : {}
   } catch (err) {
     console.error('从后端加载数据失败:', err)
   }

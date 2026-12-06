@@ -28,13 +28,14 @@ export function calculateBMR(gender, weight, height, age) {
 // 计算每日总消耗 (TDEE)
 export function calculateTDEE(bmr, activityLevel) {
   const factors = {
-    sedentary: 1.2,      // 久坐
-    light: 1.375,        // 轻度活动
-    moderate: 1.55,      // 中度活动
-    active: 1.725,       // 高度活动
-    veryActive: 1.9      // 极高活动
+    sedentary: 1.2,
+    light: 1.375,
+    moderate: 1.55,
+    active: 1.725,
+    veryActive: 1.9
   }
-  return Math.round(bmr * (factors[activityLevel] || 1.2))
+  const factor = factors[activityLevel] || 1.2
+  return Math.round(bmr * factor)
 }
 
 // 统计每日食物分类占比

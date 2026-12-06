@@ -17,14 +17,16 @@
             autocomplete="username"
           />
         </div>
-        <div class="form-group">
-          <label>密码</label>
+        <div class="pwd-group">
           <input
             v-model="loginForm.password"
-            type="password"
+            :type="showLoginPwd ? 'text' : 'password'"
             placeholder="请输入密码"
             autocomplete="current-password"
           />
+          <span class="eye-icon" @click="showLoginPwd = !showLoginPwd">
+            {{ showLoginPwd ? '🙈' : '👁️' }}
+          </span>
         </div>
 
         <div v-if="message" class="msg" :class="msgType">{{ message }}</div>
@@ -62,21 +64,31 @@
         </div>
         <div class="form-group">
           <label>密码</label>
-          <input
-            v-model="registerForm.password"
-            type="password"
-            placeholder="设置密码（至少 4 位）"
-            autocomplete="new-password"
-          />
+          <div class="pwd-group">
+            <input
+              v-model="registerForm.password"
+              :type="showRegisterPwd ? 'text' : 'password'"
+              placeholder="设置密码（至少 4 位）"
+              autocomplete="new-password"
+            />
+            <span class="eye-icon" @click="showRegisterPwd = !showRegisterPwd">
+              {{ showRegisterPwd ? '🙈' : '👁️' }}
+            </span>
+          </div>
         </div>
         <div class="form-group">
           <label>确认密码</label>
-          <input
-            v-model="registerForm.confirm"
-            type="password"
-            placeholder="再次输入密码"
-            autocomplete="new-password"
-          />
+          <div class="pwd-group">
+            <input
+              v-model="registerForm.confirm"
+              :type="showConfirmPwd ? 'text' : 'password'"
+              placeholder="再次输入密码"
+              autocomplete="new-password"
+            />
+            <span class="eye-icon" @click="showConfirmPwd = !showConfirmPwd">
+              {{ showConfirmPwd ? '🙈' : '👁️' }}
+            </span>
+          </div>
         </div>
 
         <div v-if="message" class="msg" :class="msgType">{{ message }}</div>
@@ -108,6 +120,10 @@ const msgType = ref('error')
 
 const loginForm = reactive({ userId: '', password: '' })
 const registerForm = reactive({ userId: '', password: '', confirm: '', gender: '', birthYm: '' })
+
+const showLoginPwd = ref(false)
+const showRegisterPwd = ref(false)
+const showConfirmPwd = ref(false)
 
 function goRegister() {
   mode.value = 'register'
@@ -163,31 +179,33 @@ async function handleRegister() {
   }
 
   try {
-    // birth_ym 为 DATE 类型，month 输入得到 YYYY-MM，补全为月初日期
-    const { data } = await registerApi({
+    const { data: res } = await registerApi({
       user_id: registerForm.userId,
       password: registerForm.password,
-      gender: registerForm.gender,
-      birth_ym: registerForm.birthYm.length === 7 ? `${registerForm.birthYm}-01` : registerForm.birthYm
+      birth_ym: registerForm.birthYm + '-01', 
+      gender: registerForm.gender
     })
-    if (data.success) {
+
+    if (res.success) {
       msgType.value = 'success'
-      message.value = '注册成功，正在登录…'
-      // 注册成功后自动登录，新用户数据立即可用
-      const res = await doLogin(registerForm.userId, registerForm.password)
-      if (res.success) {
-        setTimeout(() => emit('login-success'), 400)
-      } else {
-        msgType.value = 'error'
-        message.value = res.message
-      }
+      message.value = '注册成功，请登录'
+      
+      // 把用户名自动填入登录表单
+      loginForm.userId = registerForm.userId
+      loginForm.password = ''
+      
+      setTimeout(() => {
+        mode.value = 'login'
+        message.value = ''
+      }, 700)
+
     } else {
       msgType.value = 'error'
-      message.value = data.message
+      message.value = res.message
     }
   } catch (e) {
     msgType.value = 'error'
-    message.value = e.response?.data?.message || '注册失败'
+    message.value = e.response?.data?.message || '注册请求失败'
   }
 }
 </script>
@@ -263,11 +281,13 @@ async function handleRegister() {
   background: #ffe8e8;
   color: #c0392b;
   border-left: 3px solid #e74c3c;
+  margin-top: 14px;
 }
 .msg.success {
   background: #e7f8e7;
   color: #1e7d3a;
   border-left: 3px solid #27ae60;
+  margin-top: 14px;
 }
 
 .primary-btn {
@@ -281,6 +301,7 @@ async function handleRegister() {
   font-weight: 500;
   cursor: pointer;
   transition: transform 0.2s, box-shadow 0.2s;
+  margin-top: 20px; 
 }
 .primary-btn:hover {
   transform: translateY(-1px);
@@ -300,5 +321,44 @@ async function handleRegister() {
 }
 .switch-tip a:hover {
   text-decoration: underline;
+}
+
+/* 密码输入框容器 */
+.pwd-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pwd-group input {
+  width: 100%;
+  padding: 12px 40px 12px 14px;  /* 右侧留出给图标的空间 */
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  font-size: 14px;
+  box-sizing: border-box;
+  transition: border-color 0.3s;
+}
+
+.pwd-group input:focus {
+  outline: none;
+  border-color: #164a1e;
+}
+
+/* 小眼睛图标 */
+.eye-icon {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  cursor: pointer;
+  font-size: 16px;
+  user-select: none;
+  opacity: 0.7;
+  transition: opacity 0.2s;
+}
+
+.eye-icon:hover {
+  opacity: 1;
 }
 </style>

@@ -214,7 +214,7 @@ function getEmptyForm() {
     date: selectedDate.value,
     mealType: 'breakfast',
     foodName: '',
-    portion: 100,
+    portion: 0,
     portionText: '',
     calories: 0,
     category: 'staple',
@@ -269,32 +269,27 @@ function onFoodInput() {
     foodSuggestions.value = []
     selectedFood.value = null
     formData.value.foodName = ''
+    formData.value.portion = 0
     formData.value.calories = 0
+    formData.value.portionText = ''
     formData.value.category = 'staple'
     return
   }
 
+  // 模糊搜索数据库
   const matches = Object.entries(FOOD_DATABASE)
     .filter(([name]) => name.includes(kw))
+    .slice(0, 10)
     .map(([name, info]) => ({
       name,
       category: info.category,
       calories: info.calories,
-      portion: info.portion,
-      // 计算相关度分数
-      score: name === kw ? 100 : (name.startsWith(kw) ? 50 : (name.includes(kw) ? 10 : 0))
+      portion: info.portion
     }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 60) 
-    .map(item => {
-      delete item.score 
-      return item
-    })
 
   foodSuggestions.value = matches
 
   if (matches.length === 0) {
-    // 未匹配到
     selectedFood.value = {
       name: kw,
       category: 'other',
@@ -304,8 +299,12 @@ function onFoodInput() {
     }
     formData.value.foodName = kw
     formData.value.category = 'other'
+    
+    formData.value.portion = 100
+    formData.value.calories = 100
+    
   } else {
-    // 匹配到了，如果当前没选或名称变了，清空选中状态
+    // 如果有匹配，但用户还没点选，暂时清空 selectedFood
     if (selectedFood.value && !matches.some(m => m.name === selectedFood.value.name)) {
       selectedFood.value = null
     }
@@ -363,7 +362,7 @@ function recalcCalories() {
   } 
   else {
     // 库外食物：按 1千卡/g 算个默认值
-    formData.value.calories = Math.round(formData.value.portion * 1.0)
+    formData.value.calories = Math.round(Number(formData.value.portion || 0) * 1.0)
   }
 }
 /* ---------- 手动输入食物名时兜底 ---------- */
@@ -631,8 +630,8 @@ async function deleteMeal(id) {
 }
 
 .meal-feeling {
-  font-size: 13px;
-  color: #888;
+  font-size: 14px;
+  color: #455e52;
   font-style: italic;
 }
 
