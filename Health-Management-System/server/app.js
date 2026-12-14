@@ -109,6 +109,24 @@ app.post('/api/diet', async (req, res) => {
   }
 });
 
+app.put('/api/diet/:id', async (req, res) => {
+  const { record_date, meal, food_name, portion, calories_kcal, food_category, note } = req.body;
+  try {
+    const [result] = await pool.query(
+      `UPDATE diet_records 
+       SET record_date=?, meal=?, food_name=?, portion=?, calories_kcal=?, food_category=?, note=?
+       WHERE id=?`,
+      [record_date, meal, food_name, portion, calories_kcal, food_category, note, req.params.id]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ success: false, error: '记录不存在' });
+    }
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.delete('/api/diet/:id', async (req, res) => {
   try {
     await pool.query('DELETE FROM diet_records WHERE id=?', [req.params.id]);

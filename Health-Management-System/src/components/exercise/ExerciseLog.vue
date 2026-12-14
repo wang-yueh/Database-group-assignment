@@ -191,7 +191,7 @@ function getIntensityLabel(intensity) {
 
 // 打开记录运动弹窗
 function openAddModal() {
-  // ✅ 判断体重是否有效
+  // 判断体重是否有效
   if (!props.profile || !props.profile.weight || props.profile.weight <= 0) {
     showWeightWarning.value = true
     return // 拦截，不打开运动表单

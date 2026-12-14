@@ -13,7 +13,7 @@
     </template>
     
     <!-- 膳食日志 -->
-    <DietLog v-else-if="currentView === 'diet'" :meals="dietLogs" @update="handleUpdateDiet" />
+    <DietLog v-else-if="currentView === 'diet'" :meals="dietLogs" @add-multiple="handleAddMultipleDiet" @update="handleUpdateDiet"/>
     
     <!-- 身体指标 -->
     <BodyMetrics v-else-if="currentView === 'body'" :profile="profile" @update="handleUpdateProfile" />
@@ -39,7 +39,9 @@ import {
   GENDER_TO_DB,
   ACTIVITY_LEVEL_TO_DB,
   EXERCISE_TYPE_TO_DB,
-  INTENSITY_TO_DB
+  INTENSITY_TO_DB,
+  MEAL_TO_DB,
+  FOOD_CATEGORY_TO_DB
 } from './utils/dbMaps'
 
 import LoginPage from './components/auth/LoginPage.vue'
@@ -54,7 +56,7 @@ import BodyMetrics from './components/body/BodyMetrics.vue'
 import ExerciseLog from './components/exercise/ExerciseLog.vue'
 import GoalManage from './components/goals/GoalManage.vue'
 import NutritionAnalysis from './components/analysis/NutritionAnalysis.vue'
-import { updateUserApi, addExerciseApi, deleteExerciseApi, updateGoalsApi } from './api'
+import { updateUserApi, addExerciseApi, deleteExerciseApi, updateGoalsApi, addDietApi, updateDietApi } from './api'
 
 const { currentUser, doLogout } = useAuth()
 // 数据全部来自后端，登录后自动拉取
@@ -173,6 +175,35 @@ async function handleUpdateGoals(newData) {
   } catch (e) {
     console.error('保存目标失败:', e.response?.data || e)
     alert('保存目标失败: ' + (e.response?.data?.error || e.message))
+  }
+}
+
+async function handleAddMultipleDiet(records) {
+  try {
+    // 循环调用你的插入接口
+    for (const record of records) {
+      const payload = {
+        user_id: currentUser.value.user_id,
+        record_date: record.date,
+        meal: MEAL_TO_DB[record.mealType] || record.mealType,
+        food_name: record.foodName,
+        portion: record.portion,
+        calories_kcal: record.calories,
+        food_category: FOOD_CATEGORY_TO_DB[record.category] || record.category,
+        note: record.feeling
+      }
+      // 编辑已有记录时覆盖原记录，否则新增
+      if (record.id) {
+        await updateDietApi(record.id, payload)
+      } else {
+        await addDietApi(payload)
+      }
+    }
+    // 全部插入完成后，重新拉取数据刷新页面
+    await loadAllData()
+  } catch (e) {
+    console.error('保存膳食记录失败:', e.response?.data || e)
+    alert('保存失败，请重试')
   }
 }
 

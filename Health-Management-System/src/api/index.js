@@ -16,6 +16,7 @@ export const updateUserApi = (userId, data) => api.put(`/user/${userId}`, data);
 // 膳食
 export const getDietApi = (userId) => api.get(`/diet/${userId}`);
 export const addDietApi = (data) => api.post('/diet', data);
+export const updateDietApi = (id, data) => api.put(`/diet/${id}`, data);
 export const deleteDietApi = (id) => api.delete(`/diet/${id}`);
 
 // 运动

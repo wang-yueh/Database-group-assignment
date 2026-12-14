@@ -73,7 +73,7 @@ async function loadAllData() {
       },
       calorieGoal: { 
         target: gRes.data.daily_target_kcal, 
-        type: gRes.data.goal_type || '维持' // ✅ 这里如果后端是 null，立刻变为“维持”
+        type: gRes.data.goal_type || '维持' // 如果后端是 null，立刻变为“维持”
       },
       exerciseGoal: { 
         weeklyMinutes: gRes.data.weekly_exercise_min 
